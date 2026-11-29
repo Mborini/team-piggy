@@ -2004,3 +2004,59 @@ bdi,
     height: 35px;
   }
 }
+.select-player {
+  min-width: 62px;
+  min-height: 38px;
+  padding: 6px 10px;
+  flex-shrink: 0;
+  border: 1px solid #d6dfce;
+  border-radius: 7px;
+  color: var(--green);
+  background: #f1f4eb;
+  font-size: 12px;
+}
+.select-player[aria-pressed="true"],
+.select-player:hover:not(:disabled) {
+  background: var(--green);
+  color: white;
+}
+.players-table-head {
+  grid-template-columns: 1fr minmax(64px, 95px) 62px;
+}
+@media (max-width: 1150px) {
+  .players-table-head {
+    grid-template-columns: 1fr 64px 62px;
+  }
+}
+.wheel-celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+}
+.falling-flower {
+  position: absolute;
+  top: -38px;
+  font-size: clamp(20px, 4vw, 38px);
+  animation: flower-fall 2.4s ease-in both;
+}
+.firework {
+  position: absolute;
+  top: 24%;
+  font-size: clamp(48px, 16vw, 160px);
+  animation: firework-burst 1.25s ease-out 2 both;
+}
+.firework-left { left: 12%; }
+.firework-right { right: 12%; animation-delay: 180ms; }
+@keyframes flower-fall {
+  to { transform: translateY(calc(100dvh + 70px)) rotate(250deg); }
+}
+@keyframes firework-burst {
+  0% { opacity: 0; transform: scale(.25); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .falling-flower { top: 48%; }
+}

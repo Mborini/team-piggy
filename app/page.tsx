@@ -1,4 +1,3 @@
-﻿/* eslint-disable @next/next/no-img-element -- photographs are optimized local WebP assets. */
 "use client";
 
 import {
@@ -11,37 +10,25 @@ import {
 import Link from "next/link";
 import {
   DEFAULT_MEMBERS,
-  DESSERTS,
-  MAX_POINTS,
+  OUTCOMES,
+  applyOutcome,
   POINT_QIRSH,
   isGameState,
-  pickDessert,
+  pickOutcome,
   rotationFor,
-  removePoint,
   type GameState,
 } from "@/lib/game";
-import credits from "@/public/desserts/credits.json";
 import { monthEnd, timeRemaining } from "@/lib/month-end";
 
 type IconName =
-  | "cake"
   | "wheel"
   | "users"
   | "clock"
   | "coin"
   | "arrow"
-  | "plus"
-  | "undo"
-  | "check"
   | "close";
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
-    cake: (
-      <>
-        <path d="M4 13h16v7H4zM3 13v-3h18v3M8 10V6m8 4V6M12 10V4M4 15q2 3 4 0 2 3 4 0 2 3 4 0 2 3 4 0" />
-        <path d="M12 2v.2M8 4v.2M16 4v.2" />
-      </>
-    ),
     wheel: (
       <>
         <circle cx="12" cy="12" r="9" />
@@ -68,13 +55,6 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
       </>
     ),
     arrow: <path d="M19 12H5m6-6-6 6 6 6" />,
-    plus: <path d="M12 5v14M5 12h14" />,
-    undo: (
-      <>
-        <path d="M4 10h10a6 6 0 1 1 0 12M4 10l5-5M4 10l5 5" />
-      </>
-    ),
-    check: <path d="m5 12 4 4L19 6" />,
     close: <path d="m6 6 12 12M6 18 18 6" />,
   };
   return (
@@ -178,7 +158,9 @@ export default function Page() {
   const [duration, setDuration] = useState(4600);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<"play" | "history">("play");
-  const [showCredits, setShowCredits] = useState(false);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
+  const celebrationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [retry, setRetry] = useState(0);
   const editDialog = useRef<HTMLDialogElement>(null);
   const resetDialog = useRef<HTMLDialogElement>(null);
@@ -200,11 +182,9 @@ export default function Page() {
       if (!isGameState(state)) throw new Error("invalid state");
       lastSaved.current = JSON.stringify(state);
       setGame(state);
-      const selected = DESSERTS.findIndex(
-        (d) => d.id === state.draws[0]?.dessertId,
-      );
+      const index = OUTCOMES.findIndex((outcome) => outcome.id === state.draws[0]?.outcome);
       setDuration(0);
-      setRotation(selected < 0 ? 0 : rotationFor(selected, 0) % 360);
+      setRotation(index < 0 ? 0 : rotationFor(index, 0) % 360);
       setReady(true);
       setStatus("saved");
     } catch {
@@ -219,6 +199,7 @@ export default function Page() {
     return () => {
       clearTimeout(timer);
       if (spinTimer.current) clearTimeout(spinTimer.current);
+      if (celebrationTimer.current) clearTimeout(celebrationTimer.current);
     };
   }, [load]);
 
@@ -263,57 +244,17 @@ export default function Page() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [ready]);
 
-  function addPoint(id: number) {
-    setGame((previous) => {
-      const player = previous.members.find((m) => m.id === id);
-      if (
-        !player ||
-        player.points >= MAX_POINTS ||
-        previous.history.length >= 599999
-      )
-        return previous;
-      return {
-        ...previous,
-        members: previous.members.map((m) =>
-          m.id === id ? { ...m, points: m.points + 1 } : m,
-        ),
-        history: [...previous.history, { memberId: id, tier: "silver" }],
-      };
-    });
-    setNotice(
-      `تمت إضافة نقطة لـ ${game.members.find((m) => m.id === id)?.name} · ٥ قروش`,
-    );
-  }
-
-  function undo() {
-    setGame((previous) => {
-      const last = previous.history.at(-1);
-      if (!last) return previous;
-      return {
-        ...previous,
-        members: previous.members.map((m) =>
-          m.id === last.memberId ? { ...m, points: m.points - 1 } : m,
-        ),
-        history: previous.history.slice(0, -1),
-      };
-    });
-    setNotice("تم التراجع عن آخر نقطة");
-  }
-
-  function subtractPoint(id: number) {
-    setGame((previous) => removePoint(previous, id));
-    setNotice(
-      `تم خصم نقطة من ${game.members.find((m) => m.id === id)?.name} · ٥ قروش`,
-    );
-  }
-
   function spin() {
-    if (!ready || spinLock.current) return;
+    if (!ready || !selectedPlayer || spinLock.current) return;
     spinLock.current = true;
-    const index = pickDessert();
+    const player = selectedPlayer;
+    const index = pickOutcome(player.name);
+    const outcome = OUTCOMES[index];
     const ms = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? 120
       : 4600;
+    if (celebrationTimer.current) clearTimeout(celebrationTimer.current);
+    setCelebrating(false);
     setDuration(ms);
     setSpinning(true);
     setRotation((previous) => rotationFor(index, previous));
@@ -321,18 +262,15 @@ export default function Page() {
     spinTimer.current = setTimeout(() => {
       const draw = {
         id: `${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
-        dessertId: DESSERTS[index].id,
         at: new Date().toISOString(),
       };
-      setGame((previous) => ({
-        ...previous,
-        draws: [draw, ...previous.draws].slice(0, 100),
-      }));
+      setGame((previous) => applyOutcome(previous, player.id, outcome, draw));
       setSpinning(false);
       spinLock.current = false;
-      setNotice(
-        `اختارت العجلة ${DESSERTS[index].name}؛ على اللاعبين إحضارها للجلسة!`,
-      );
+      if (outcome.id === "minus-one" || outcome.id === "forgiven") {
+        setCelebrating(true);
+        celebrationTimer.current = setTimeout(() => setCelebrating(false), 3000);
+      }
     }, ms);
   }
 
@@ -354,7 +292,13 @@ export default function Page() {
   const ranked = [...game.members].sort(
     (a, b) => b.points - a.points || a.id - b.id,
   );
-  const winner = DESSERTS.find((d) => d.id === game.draws[0]?.dessertId);
+  const selectedPlayer = game.members.find((member) => member.id === selectedId);
+  const lastDraw = game.draws[0];
+  const winner = OUTCOMES.find((outcome) => outcome.id === lastDraw?.outcome);
+  const playerName = (id: number) => game.members.find((member) => member.id === id)?.name;
+  const changeLabel = (delta: number) =>
+    delta === 0 ? "الرصيد كما هو" : delta < 0 ? "انخصمت نقطة" :
+      delta === 1 ? "انضافت نقطة" : "انضافت نقطتين";
   const statusText = {
     loading: "جارٍ تحميل الجلسة",
     saved: "كل التغييرات محفوظة",
@@ -366,12 +310,12 @@ export default function Page() {
   return (
     <div className="sweet-app">
       <aside className="sidebar">
-        <Link className="brand" href="/" aria-label="حلا اللمة، الرئيسية">
+        <Link className="brand" href="/" aria-label="عجلة النقاط، الرئيسية">
           <span className="brand-mark">
-            <Icon name="cake" size={29} />
+            <Icon name="wheel" size={29} />
           </span>
           <span>
-            حلا اللمّة<small>نقاطكم تحلّي جمعتكم</small>
+            عجلة النقاط
           </span>
         </Link>
         <div className="nav-label">مساحة الفريق</div>
@@ -380,48 +324,30 @@ export default function Page() {
             className={tab === "play" ? "nav-item active" : "nav-item"}
             onClick={() => setTab("play")}
           >
-            <Icon name="wheel" /> ساحة اللعب <span>01</span>
+            <Icon name="wheel" /> ساحة اللعب
           </button>
           <button
             className={tab === "history" ? "nav-item active" : "nav-item"}
             onClick={() => setTab("history")}
           >
-            <Icon name="clock" /> سجل اللمّات{" "}
+            <Icon name="clock" /> سجل اللفّات{" "}
             <span>{num(game.draws.length)}</span>
           </button>
           <button
             className="nav-item"
-            disabled={!ready}
+            disabled={!ready || spinning}
             onClick={() => editDialog.current?.showModal()}
           >
             <Icon name="users" /> إدارة اللاعبين
           </button>
         </nav>
-        <div className="sidebar-note">
-          <span className="small-star">✳</span>
-          <h3>
-            النقطة صغيرة،
-            <br />
-            واللمّة كبيرة.
-          </h3>
-          <p>
-            سجّلوا النقاط، لفّوا العجلة،
-            <br />
-            وخَلّوا الحلو علينا… وعليكم!
-          </p>
-          <span className="point-pill">١ نقطة = ٥ قروش</span>
-        </div>
-        <div className="sidebar-footer">
-          <span className="online-dot" /> صُنعت للأوقات الحلوة
-          <small>TEAM PIGGY · SWEET EDITION</small>
-        </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
           <div className="breadcrumb">
             مساحة الفريق <span>/</span>{" "}
-            <b>{tab === "play" ? "ساحة اللعب" : "سجل اللمّات"}</b>
+            <b>{tab === "play" ? "ساحة اللعب" : "سجل اللفّات"}</b>
           </div>
           <div className={`save-status ${status}`} role="status">
             <span />
@@ -439,19 +365,8 @@ export default function Page() {
         </header>
         <section className="intro">
           <div>
-            <div className="eyebrow">
-              <span /> شويّة منافسة، كثير حلا
-            </div>
-            <h1>
-              {tab === "play"
-                ? "كل نقطة… بتقرّبنا للمّة أحلى."
-                : "لكل لمّة، حكاية حلوة."}
-            </h1>
-            <p>
-              {tab === "play"
-                ? "نقاط لكل لاعب، وعجلة تختار شو الحلو اللي عليكم تجيبوه."
-                : "اختيارات العجلة السابقة، محفوظة عشان ترجعولها بأي وقت."}
-            </p>
+            <h1>{tab === "play" ? "عجلة النقاط" : "سجل اللفّات"}</h1>
+            {tab === "play" && <p>اختار اللاعب، وبعدين لفّ العجلة لتحديث نقاطه.</p>}
           </div>
           <span className="session-tag">
             <Icon name="users" size={17} /> {num(game.members.length)} لاعبين ·
@@ -463,42 +378,6 @@ export default function Page() {
 
         {tab === "play" ? (
           <>
-            <section className="hero-banner">
-              <img
-                src={`/desserts/${winner?.id ?? "kunafa"}.webp`}
-                alt={
-                  winner ? `حلو اللمّة: ${winner.name}` : "كنافة ذهبية بالفستق"
-                }
-                className="hero-photo"
-                fetchPriority="high"
-              />
-              <div className="hero-copy">
-                <span className="hero-kicker">الحلو أحلى لما نكون مع بعض</span>
-                <h2>
-                  مين قال المنافسة
-                  <br />
-                  ما بتكون <em>حلوة؟</em>
-                </h2>
-                <p>
-                  كل نقطة إلها قيمة، وكل لفّة إلها نكهة.
-                  <br />
-                  جمّعوا نقاطكم واتركوا اختيار الحلو للحظ.
-                </p>
-                <a href="#wheel" className="hero-link">
-                  خلّينا نختار الحلو <Icon name="arrow" size={18} />
-                </a>
-              </div>
-              <div className="hero-stamp">
-                <Icon name="cake" size={24} />
-                <span>
-                  لمّة حلوة
-                  <br />
-                  <b>على أصولها</b>
-                </span>
-              </div>
-              <span className="hero-number">01 — THE SWEET SIDE OF PLAY</span>
-            </section>
-
             <section className="stats" aria-label="ملخص النقاط">
               <article>
                 <span className="stat-icon green">
@@ -539,132 +418,9 @@ export default function Page() {
             </section>
 
             <div className="play-grid">
-              <section className="panel wheel-panel" id="wheel">
-                <div className="panel-heading">
-                  <div>
-                    <div className="eyebrow">خلّي الحظ يعزمكم</div>
-                    <h2>عجلة الحلو</h2>
-                  </div>
-                  <span className="subtle-tag">
-                    {num(DESSERTS.length)} نكهات · فرص متساوية
-                  </span>
-                </div>
-                <div className={`wheel-stage ${spinning ? "is-spinning" : ""}`}>
-                  <div className="wheel-pointer" />
-                  <div
-                    className="wheel-disc"
-                    style={{
-                      transform: `rotate(${rotation}deg)`,
-                      transitionDuration: `${duration}ms`,
-                    }}
-                  >
-                    <svg
-                      viewBox="0 0 440 440"
-                      role="img"
-                      aria-label="عجلة اختيار عشوائي تضم جميع أنواع الحلويات العشرة"
-                    >
-                      <circle cx="220" cy="220" r="216" fill="#e7d6b8" />
-                      <circle cx="220" cy="220" r="207" fill="#553b30" />
-                      {DESSERTS.map((dessert, i) => {
-                        const angle = i * 36,
-                          end = (i + 1) * 36;
-                        const point = (a: number, r: number) => [
-                          220 + r * Math.sin((a * Math.PI) / 180),
-                          220 - r * Math.cos((a * Math.PI) / 180),
-                        ];
-                        const a = point(angle, 199),
-                          b = point(end, 199),
-                          label = point(angle + 18, 137);
-                        return (
-                          <g key={dessert.id}>
-                            <path
-                              d={`M220 220 L${a[0]} ${a[1]} A199 199 0 0 1 ${b[0]} ${b[1]} Z`}
-                              fill={i % 2 === 0 ? "#355749" : "#eadcc5"}
-                              stroke="#ffffff25"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x={label[0]}
-                              y={label[1]}
-                              transform={`rotate(${angle + 18 - 90}, ${label[0]}, ${label[1]})`}
-                              fill={i % 2 === 0 ? "#fff4df" : "#574238"}
-                              textAnchor="middle"
-                              dominantBaseline="middle"
-                              fontSize={dessert.short.length > 9 ? 13 : 15}
-                              fontWeight="600"
-                            >
-                              {dessert.short}
-                            </text>
-                            <circle
-                              cx={point(angle + 18, 212)[0]}
-                              cy={point(angle + 18, 212)[1]}
-                              r="2.7"
-                              fill="#9d7852"
-                            />
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                  <div className="wheel-hub">
-                    <Icon name="cake" size={30} />
-                    <span>حلا اللمّة</span>
-                  </div>
-                  <span className="wheel-spark spark-one">✧</span>
-                  <span className="wheel-spark spark-two">✳</span>
-                </div>
-                <button
-                  className="spin-button"
-                  onClick={spin}
-                  disabled={!ready || spinning}
-                >
-                  <Icon name="wheel" />
-                  {spinning ? "الحظ عم يختار…" : "لفّ العجلة… وشوف حظكم"}
-                  <Icon name="arrow" size={19} />
-                </button>
-                <p className="wheel-caption">
-                  النوع اللي بتختاره العجلة، على اللاعبين يجيبوه للّمة.
-                </p>
-                <div
-                  className={`draw-result ${winner && !spinning ? "has-result" : ""}`}
-                  aria-live="polite"
-                >
-                  {winner && !spinning ? (
-                    <>
-                      <img
-                        src={`/desserts/${winner.id}.webp`}
-                        alt={winner.name}
-                      />
-                      <div>
-                        <small>حلو اللمّة الجاية</small>
-                        <strong>{winner.name}</strong>
-                      </div>
-                      <span className="result-star">✦</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="result-icon">
-                        <Icon name="cake" />
-                      </span>
-                      <div>
-                        <small>
-                          {spinning ? "شو بتتوقعوا يطلع؟" : "جاهزين للحلو؟"}
-                        </small>
-                        <strong>
-                          {spinning
-                            ? "ثواني وبنعرف النتيجة"
-                            : "أول لفّة، وأول حكاية حلوة"}
-                        </strong>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </section>
-
               <section className="panel players-panel">
                 <div className="panel-heading">
                   <div>
-                    <div className="eyebrow">كل لاعب إله نصيب</div>
                     <h2>
                       نقاط اللاعبين{" "}
                       <span className="count-badge">
@@ -674,7 +430,7 @@ export default function Page() {
                   </div>
                   <button
                     className="text-button"
-                    disabled={!ready}
+                    disabled={!ready || spinning}
                     onClick={() => editDialog.current?.showModal()}
                   >
                     تعديل الأسماء
@@ -683,7 +439,7 @@ export default function Page() {
                 <div className="players-table-head">
                   <span>اللاعب</span>
                   <span>النقاط / القيمة</span>
-                  <span>تسجيل</span>
+                  <span>اختيار</span>
                 </div>
                 <div className="player-list">
                   {ranked.map((member, index) => (
@@ -709,146 +465,135 @@ export default function Page() {
                           <bdi>{money(member.points)}</bdi> د.أ
                         </span>
                       </div>
-                      <div className="score-controls">
-                        <button
-                          className="add-point"
-                          aria-label={`أضف نقطة لـ ${member.name}`}
-                          disabled={
-                            !ready ||
-                            member.points >= MAX_POINTS ||
-                            game.history.length >= 599999
-                          }
-                          onClick={() => addPoint(member.id)}
-                        >
-                          +1
-                        </button>
-                        <button
-                          className="add-point subtract-point"
-                          aria-label={`اخصم نقطة من ${member.name}`}
-                          disabled={!ready || member.points === 0}
-                          onClick={() => subtractPoint(member.id)}
-                        >
-                          −1
-                        </button>
-                      </div>
+                      <button
+                        className="select-player"
+                        aria-label={`اختار ${member.name}`}
+                        aria-pressed={selectedId === member.id}
+                        disabled={!ready || spinning}
+                        onClick={() => setSelectedId(member.id)}
+                      >
+                        {selectedId === member.id ? "مختار" : "اختار"}
+                      </button>
                     </article>
                   ))}
                 </div>
-                <div className="players-bottom">
-                  <span>
-                    <span className="online-dot" /> كل نقطة تُحسب بـ ٥ قروش
-                  </span>
-                  <button
-                    className="text-button"
-                    disabled={!ready || !game.history.length}
-                    onClick={undo}
-                  >
-                    <Icon name="undo" size={15} /> تراجع عن آخر نقطة
-                  </button>
+              </section>
+
+              <section className="panel wheel-panel" id="wheel">
+                <div className="panel-heading">
+                  <h2>لفّ العجلة</h2>
                 </div>
-                <div className="players-tip">
-                  <Icon name="coin" size={20} />
-                  <p>
-                    زيد نقطة بـ <b>+1</b> أو انقص نقطة بـ <b>−1</b>، والقيمة
-                    بتتحدّث تلقائيًا.
-                  </p>
+                <div className={`wheel-stage ${spinning ? "is-spinning" : ""}`}>
+                  <div className="wheel-pointer" />
+                  <div
+                    className="wheel-disc"
+                    style={{
+                      transform: `rotate(${rotation}deg)`,
+                      transitionDuration: `${duration}ms`,
+                    }}
+                  >
+                    <svg
+                      viewBox="0 0 440 440"
+                      role="img"
+                      aria-label="عجلة النقاط: +1، −1، مسامح، +2، حاول مرة أخرى"
+                    >
+                      <circle cx="220" cy="220" r="216" fill="#e7d6b8" />
+                      <circle cx="220" cy="220" r="207" fill="#553b30" />
+                      {OUTCOMES.map((outcome, i) => {
+                        const slice = 360 / OUTCOMES.length;
+                        const angle = i * slice;
+                        const end = angle + slice;
+                        const point = (a: number, r: number) => [
+                          220 + r * Math.sin((a * Math.PI) / 180),
+                          220 - r * Math.cos((a * Math.PI) / 180),
+                        ];
+                        const a = point(angle, 199),
+                          b = point(end, 199),
+                          label = point(angle + slice / 2, 143);
+                        return (
+                          <g key={outcome.id}>
+                            <path
+                              d={`M220 220 L${a[0]} ${a[1]} A199 199 0 0 1 ${b[0]} ${b[1]} Z`}
+                              fill={outcome.color}
+                              stroke="#ffffff25"
+                              strokeWidth="1"
+                            />
+                            <text
+                              x={label[0]}
+                              y={label[1]}
+                              transform={`rotate(${angle + slice / 2 - 90}, ${label[0]}, ${label[1]})`}
+                              fill={outcome.text}
+                              textAnchor="middle"
+                              dominantBaseline="middle"
+                              fontSize={outcome.id === "retry" ? 17 : 26}
+                              direction={outcome.delta === 0 ? "rtl" : "ltr"}
+                              fontWeight="600"
+                            >
+                              {outcome.label}
+                            </text>
+                            <circle
+                              cx={point(angle + slice / 2, 212)[0]}
+                              cy={point(angle + slice / 2, 212)[1]}
+                              r="2.7"
+                              fill="#9d7852"
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                  <div className="wheel-hub">
+                    <Icon name="wheel" size={30} />
+                  </div>
+                  <span className="wheel-spark spark-one">✧</span>
+                  <span className="wheel-spark spark-two">✳</span>
+                </div>
+                <button
+                  className="spin-button"
+                  onClick={spin}
+                  disabled={!ready || spinning || !selectedPlayer}
+                >
+                  <Icon name="wheel" />
+                  {spinning ? "العجلة عم تدور…" : "لفّ العجلة"}
+                  <Icon name="arrow" size={19} />
+                </button>
+                <p className="wheel-caption">
+                  {selectedPlayer ? <>اللاعب المختار <bdi>{selectedPlayer.name}</bdi></> : "اختار لاعب لتلفّ العجلة."}
+                </p>
+                <div
+                  className={`draw-result ${winner && !spinning ? "has-result" : ""}`}
+                  aria-live="polite"
+                >
+                  {winner && !spinning ? (
+                    <div>
+                      <small><bdi>{playerName(lastDraw.memberId)}</bdi> · {changeLabel(lastDraw.delta)}</small>
+                      <strong><bdi>{winner.label}</bdi></strong>
+                    </div>
+                  ) : (
+                    <div><strong>{spinning ? "ثواني وبنعرف النتيجة" : "النتيجة رح تظهر هون"}</strong></div>
+                  )}
                 </div>
               </section>
             </div>
-
-            <section className="dessert-section" id="desserts">
-              <div className="section-heading">
-                <div>
-                  <div className="eyebrow">قائمة تستاهل اللفّة</div>
-                  <h2>عشرة أسباب للَمّة حلوة</h2>
-                </div>
-                <span>
-                  كل هالخيارات… والحظ بختار واحد{" "}
-                  <span className="tiny-star">✳</span>
-                </span>
-              </div>
-              <div className="dessert-grid">
-                {DESSERTS.map((dessert, index) => (
-                  <article
-                    key={dessert.id}
-                    className={`dessert-card ${winner?.id === dessert.id ? "selected" : ""}`}
-                  >
-                    <div className="dessert-image">
-                      <img
-                        src={`/desserts/${dessert.id}.webp`}
-                        alt={dessert.name}
-                        loading="lazy"
-                      />
-                      {dessert.id === "delight" && (
-                        <img
-                          className="biscuit-inset"
-                          src="/desserts/biscuits.webp"
-                          alt="بسكوت"
-                          loading="lazy"
-                        />
-                      )}
-                      <span className="dessert-number">
-                        {String(index + 1).padStart(2, "0")}
-                      </span>
-                      {winner?.id === dessert.id && (
-                        <span className="selected-label">
-                          <Icon name="check" size={13} /> اختيار العجلة
-                        </span>
-                      )}
-                    </div>
-                    <h3>{dessert.name}</h3>
-                    <p>{dessert.note}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
           </>
         ) : (
-          <section className="panel history-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="eyebrow">من أول لفّة</div>
-                <h2>سجل اختيارات العجلة</h2>
-              </div>
-              <span className="subtle-tag">آخر ١٠٠ اختيار</span>
-            </div>
-            {!game.draws.length ? (
+          <section className="panel history-panel" aria-label="سجل اللفّات">
+            {game.draws.length === 0 ? (
               <div className="empty-state">
-                <Icon name="clock" size={48} />
-                <h3>لسّه الحكاية ما بلّشت</h3>
-                <p>لفّوا العجلة، وأول اختيار رح تلاقوه هون.</p>
-                <button
-                  className="primary-button"
-                  onClick={() => setTab("play")}
-                >
-                  يلا نلفّ العجلة
-                </button>
+                <h3>لسّه ما في لفّات</h3>
+                <button className="primary-button" onClick={() => setTab("play")}>ارجع لساحة اللعب</button>
               </div>
             ) : (
               <div className="draw-history">
-                {game.draws.map((draw, i) => {
-                  const dessert = DESSERTS.find(
-                    (d) => d.id === draw.dessertId,
-                  )!;
-                  return (
-                    <article key={draw.id}>
-                      <img
-                        src={`/desserts/${dessert.id}.webp`}
-                        alt={dessert.name}
-                      />
-                      <div>
-                        <small>
-                          {i === 0
-                            ? "آخر اختيار"
-                            : `لمّة حلوة رقم ${num(game.draws.length - i)}`}
-                        </small>
-                        <h3>{dessert.name}</h3>
-                        <time dateTime={draw.at}>{date(draw.at)}</time>
-                      </div>
-                      <span>{i === 0 ? "✦" : "✧"}</span>
-                    </article>
-                  );
-                })}
+                {game.draws.map((draw) => (
+                  <article key={draw.id}>
+                    <div>
+                      <small><bdi>{playerName(draw.memberId)}</bdi> · {changeLabel(draw.delta)}</small>
+                      <h3><bdi>{OUTCOMES.find((outcome) => outcome.id === draw.outcome)?.label}</bdi></h3>
+                      <time dateTime={draw.at}>{date(draw.at)}</time>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </section>
@@ -858,15 +603,7 @@ export default function Page() {
           {notice}
         </div>
         <footer className="page-footer">
-          <span>
-            <Icon name="cake" size={19} /> حلا اللمّة <span>·</span> المنافسة
-            إلها طعم ثاني
-          </span>
           <div>
-            <button onClick={() => setShowCredits((v) => !v)}>
-              مصادر الصور
-            </button>
-            <span>·</span>
             <button
               disabled={!ready || spinning}
               onClick={() => resetDialog.current?.showModal()}
@@ -875,31 +612,23 @@ export default function Page() {
             </button>
           </div>
         </footer>
-        {showCredits && (
-          <section className="photo-credits" aria-label="مصادر الصور">
-            <h3>صور حقيقية للحلويات</h3>
-            <p>
-              صور توضيحية من Wikimedia Commons ومصدر المنتج. تم تصغير الصور
-              وتحويلها إلى WebP.
-            </p>
-            {credits.map((credit) => (
-              <p key={credit.id}>
-                <a href={credit.source} target="_blank" rel="noreferrer">
-                  {DESSERTS.find((d) => d.id === credit.id)?.name ?? "بسكوت"}
-                </a>{" "}
-                — {credit.author} ·{" "}
-                {credit.licenseUrl ? (
-                  <a href={credit.licenseUrl} target="_blank" rel="noreferrer">
-                    {credit.license}
-                  </a>
-                ) : (
-                  credit.license
-                )}
-              </p>
-            ))}
-          </section>
-        )}
       </main>
+
+      {celebrating && (
+        <div className="wheel-celebration" aria-hidden="true">
+          <span className="firework firework-left">🎆</span>
+          <span className="firework firework-right">🎇</span>
+          {Array.from({ length: 18 }, (_, i) => (
+            <span
+              className="falling-flower"
+              key={i}
+              style={{ left: `${(i * 37) % 97}%`, animationDelay: `${(i % 6) * 0.1}s` }}
+            >
+              {["🌹", "🌸", "🎉"][i % 3]}
+            </span>
+          ))}
+        </div>
+      )}
 
       <dialog ref={editDialog} className="sweet-dialog">
         <form onSubmit={saveNames}>
@@ -960,9 +689,11 @@ export default function Page() {
                 history: [],
                 draws: [],
               }));
+              setSelectedId(null);
+              setCelebrating(false);
               setRotation(0);
               resetDialog.current?.close();
-              setNotice("بدأت جلسة جديدة. يلا نحلّي اللمّة!");
+              setNotice("بدأت جلسة جديدة.");
             }}
           >
             نعم، ابدأ جلسة جديدة

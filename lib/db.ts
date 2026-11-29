@@ -66,7 +66,8 @@ export async function readState(): Promise<{
   return {
     members: members as Member[],
     history: history as Entry[],
-    draws: (game[0]?.draws ?? []) as Draw[],
+    // Older rows contain dessert selections rather than point spins.
+    draws: ((game[0]?.draws ?? []) as Draw[]).filter((draw) => draw?.outcome),
   };
 }
 

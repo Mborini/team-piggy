@@ -13,9 +13,9 @@ const ruqaa = Aref_Ruqaa({
 });
 
 export const metadata: Metadata = {
-  title: "حلا اللمّة | نقاطكم تحلّي جمعتكم",
+  title: "عجلة النقاط | Team Piggy",
   description:
-    "نقاط لكل لاعب بسعر ثابت ٥ قروش، وعجلة عشوائية لاختيار حلو اللمّة من عشرة أنواع من الحلويات.",
+    "اختار لاعب ولفّ العجلة لتحديث نقاطه. قيمة النقطة ٥ قروش.",
 };
 
 export default function RootLayout({

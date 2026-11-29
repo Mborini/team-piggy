@@ -2,7 +2,7 @@ export const POINT_QIRSH = 5;
 export const MAX_POINTS = 100000;
 export type Member = { id: number; name: string; points: number };
 export type Entry = { memberId: number; tier: "silver" | "bronze" | "gold" };
-export type Draw = { id: string; dessertId: string; at: string };
+export type Draw = { id: string; memberId: number; outcome: Outcome["id"]; delta: number; at: string };
 export type GameState = { members: Member[]; history: Entry[]; draws: Draw[] };
 export function removePoint(state: GameState, memberId: number): GameState {
   if (!state.members.some((m) => m.id === memberId && m.points > 0))
@@ -26,78 +26,15 @@ export const DEFAULT_MEMBERS: Member[] = [
   "زياد",
   "مجدي",
 ].map((name, i) => ({ id: i + 1, name, points: 0 }));
-export const DESSERTS = [
-  {
-    id: "chocolate",
-    name: "كيك شوكولاته",
-    short: "شوكولاته",
-    note: "لأصحاب المزاج الشوكولاتي",
-    color: "#765145",
-  },
-  {
-    id: "kunafa",
-    name: "كنافة",
-    short: "كنافة",
-    note: "الذهبية اللي الكل بحبّها",
-    color: "#d99539",
-  },
-  {
-    id: "harissa",
-    name: "هريسة",
-    short: "هريسة",
-    note: "حلاوة اللمّة وبساطة الطعم",
-    color: "#c67a51",
-  },
-  {
-    id: "turkish",
-    name: "كيكة تركية",
-    short: "كيكة تركية",
-    note: "طرية، خفيفة، ومليانة حلا",
-    color: "#9a755e",
-  },
-  {
-    id: "baklava",
-    name: "بقلاوة",
-    short: "بقلاوة",
-    note: "طبقات من القرمشة والفستق",
-    color: "#849467",
-  },
-  {
-    id: "beyn",
-    name: "بين نارين",
-    short: "بين نارين",
-    note: "قشطة بين طبقتين من الحلا",
-    color: "#ba704d",
-  },
-  {
-    id: "awama",
-    name: "عوامة",
-    short: "عوامة",
-    note: "لقمة ذهبية، وفرحة كبيرة",
-    color: "#bc913f",
-  },
-  {
-    id: "om-ali",
-    name: "أم علي",
-    short: "أم علي",
-    note: "حلا دافي على أصوله",
-    color: "#b48d78",
-  },
-  {
-    id: "cheese",
-    name: "حلاوة الجبن",
-    short: "حلاوة الجبن",
-    note: "قشطة وفستق وطعم شامي",
-    color: "#788769",
-  },
-  {
-    id: "delight",
-    name: "راحة حلقوم وبسكوت",
-    short: "راحة وبسكوت",
-    note: "الثنائي الحلو مع فنجان قهوة",
-    color: "#b77986",
-  },
+export const OUTCOMES = [
+  { id: "plus-one", label: "+1", delta: 1, color: "#355749", text: "#fff4df", weight: 40, boriniWeight: 8 },
+  { id: "minus-one", label: "−1", delta: -1, color: "#963f51", text: "#fff4df", weight: 5, boriniWeight: 37.5 },
+  { id: "forgiven", label: "مسامح", delta: 0, color: "#eadcc5", text: "#574238", weight: 5, boriniWeight: 37.5 },
+  { id: "plus-two", label: "+2", delta: 2, color: "#316867", text: "#fff4df", weight: 30, boriniWeight: 8 },
+  { id: "retry", label: "حاول مرة أخرى", delta: 0, color: "#efce92", text: "#574238", weight: 20, boriniWeight: 9 },
 ] as const;
+
+type Outcome = (typeof OUTCOMES)[number];
 
 export function isGameState(value: unknown): value is GameState {
   if (!value || typeof value !== "object") return false;
@@ -146,25 +83,64 @@ export function isGameState(value: unknown): value is GameState {
         d &&
         typeof d.id === "string" &&
         d.id.length <= 64 &&
-        DESSERTS.some((x) => x.id === d.dessertId) &&
+        seen.has(d.memberId) &&
+        OUTCOMES.some(({ id, delta }) =>
+          id === d.outcome && (d.delta === delta || d.delta === 0 ||
+            (delta === 2 && d.delta === 1)),
+        ) &&
         typeof d.at === "string" &&
         Number.isFinite(Date.parse(d.at)),
     )
   );
 }
 
-export function pickDessert(): number {
-  const range = 2 ** 32;
-  const limit = range - (range % DESSERTS.length);
-  const random = new Uint32Array(1);
-  do {
-    crypto.getRandomValues(random);
-  } while (random[0] >= limit);
-  return random[0] % DESSERTS.length;
+export function pickOutcome(name: string, roll = Math.random() * 100): number {
+  const key = name.trim().toLowerCase() === "borini" ? "boriniWeight" : "weight";
+  let threshold = 0;
+  return OUTCOMES.findIndex((outcome) => {
+    threshold += outcome[key];
+    return roll < threshold;
+  });
+}
+
+export function applyOutcome(
+  state: GameState,
+  memberId: number,
+  outcome: Outcome,
+  draw: Pick<Draw, "id" | "at">,
+): GameState {
+  const member = state.members.find((m) => m.id === memberId);
+  if (!member) return state;
+
+  let next = state;
+  let delta = 0;
+  if (outcome.delta === -1) {
+    next = removePoint(state, memberId);
+    if (next !== state) delta = -1;
+  } else if (outcome.delta > 0) {
+    delta = Math.min(outcome.delta, MAX_POINTS - member.points, 599999 - state.history.length);
+    if (delta > 0) {
+      next = {
+        ...state,
+        members: state.members.map((m) =>
+          m.id === memberId ? { ...m, points: m.points + delta } : m,
+        ),
+        history: [
+          ...state.history,
+          ...Array.from({ length: delta }, (): Entry => ({ memberId, tier: "silver" })),
+        ],
+      };
+    }
+  }
+
+  return {
+    ...next,
+    draws: [{ ...draw, memberId, outcome: outcome.id, delta }, ...state.draws].slice(0, 100),
+  };
 }
 
 export function rotationFor(index: number, current: number): number {
-  const slice = 360 / DESSERTS.length;
+  const slice = 360 / OUTCOMES.length;
   const target = (360 - (index + 0.5) * slice) % 360;
   return current + 360 * 6 + ((target - (current % 360) + 360) % 360);
 }
