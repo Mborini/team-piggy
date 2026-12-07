@@ -80,14 +80,9 @@ for (let current = 0; current < 20000; current += 173) {
     assert.equal(sliceAtPointer, index, "Pointer must match the saved result");
   }
 }
-for (const [name, expected] of [
-  [" borINI ", [8, 37.5, 37.5, 8, 9]],
-  ["Player", [40, 5, 5, 30, 20]],
-]) {
-  const counts = Array(OUTCOMES.length).fill(0);
-  for (let roll = 0; roll < 100; roll += 0.5) counts[pickOutcome(name, roll)] += 0.5;
-  assert.deepEqual(counts, expected);
-}
+const counts = Array(OUTCOMES.length).fill(0);
+for (let step = 0; step < 100; step++) counts[pickOutcome(step / 100)]++;
+assert.deepEqual(counts, [20, 20, 20, 20, 20]);
 
 const draw = { id: "spin", at: new Date().toISOString() };
 const added = applyOutcome(initial, 1, OUTCOMES[3], draw);
@@ -101,7 +96,7 @@ for (const outcome of [OUTCOMES[1], OUTCOMES[2], OUTCOMES[4]]) {
   assert.equal(unchanged.members[0].points, 0);
   assert.ok(isGameState(unchanged));
 }
-console.log("Passed: legacy scores, validation, pointer alignment, weighted outcomes and scoring.");
+console.log("Passed: legacy scores, validation, pointer alignment, equal outcome probabilities and scoring.");
 
 const { removePoint } = await import("../lib/game.ts");
 const { monthEnd, timeRemaining } = await import("../lib/month-end.ts");

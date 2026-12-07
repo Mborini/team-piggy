@@ -27,11 +27,11 @@ export const DEFAULT_MEMBERS: Member[] = [
   "مجدي",
 ].map((name, i) => ({ id: i + 1, name, points: 0 }));
 export const OUTCOMES = [
-  { id: "plus-one", label: "+1", delta: 1, color: "#355749", text: "#fff4df", weight: 40, boriniWeight: 8 },
-  { id: "minus-one", label: "−1", delta: -1, color: "#963f51", text: "#fff4df", weight: 5, boriniWeight: 37.5 },
-  { id: "forgiven", label: "مسامح", delta: 0, color: "#eadcc5", text: "#574238", weight: 5, boriniWeight: 37.5 },
-  { id: "plus-two", label: "+2", delta: 2, color: "#316867", text: "#fff4df", weight: 30, boriniWeight: 8 },
-  { id: "retry", label: "حاول مرة أخرى", delta: 0, color: "#efce92", text: "#574238", weight: 20, boriniWeight: 9 },
+  { id: "plus-one", label: "+1", delta: 1, color: "#355749", text: "#fff4df" },
+  { id: "minus-one", label: "−1", delta: -1, color: "#963f51", text: "#fff4df" },
+  { id: "forgiven", label: "مسامح", delta: 0, color: "#eadcc5", text: "#574238" },
+  { id: "plus-two", label: "+2", delta: 2, color: "#316867", text: "#fff4df" },
+  { id: "retry", label: "حاول مرة أخرى", delta: 0, color: "#efce92", text: "#574238" },
 ] as const;
 
 type Outcome = (typeof OUTCOMES)[number];
@@ -94,13 +94,8 @@ export function isGameState(value: unknown): value is GameState {
   );
 }
 
-export function pickOutcome(name: string, roll = Math.random() * 100): number {
-  const key = name.trim().toLowerCase() === "borini" ? "boriniWeight" : "weight";
-  let threshold = 0;
-  return OUTCOMES.findIndex((outcome) => {
-    threshold += outcome[key];
-    return roll < threshold;
-  });
+export function pickOutcome(roll = Math.random()): number {
+  return Math.floor(roll * OUTCOMES.length);
 }
 
 export function applyOutcome(

@@ -248,7 +248,7 @@ export default function Page() {
     if (!ready || !selectedPlayer || spinLock.current) return;
     spinLock.current = true;
     const player = selectedPlayer;
-    const index = pickOutcome(player.name);
+    const index = pickOutcome();
     const outcome = OUTCOMES[index];
     const ms = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? 120
