@@ -575,7 +575,6 @@ export default function Page() {
                 <p className="wheel-caption">
                   {selectedPlayer ? <>اللاعب المختار <bdi>{selectedPlayer.name}</bdi></> : "اختار لاعب لتلفّ العجلة."}
                 </p>
-                <p className="wheel-caption">فرصة كل نتيجة ٢٠٪ لكل لاعب.</p>
                 <div
                   className={`draw-result ${winner && !spinning ? "has-result" : ""}`}
                   aria-live="polite"
