@@ -2004,6 +2004,23 @@ bdi,
     height: 35px;
   }
 }
+.player-actions {
+  display: grid;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.subtract-point {
+  min-height: 32px;
+  border: 1px solid #e4c8ce;
+  border-radius: 7px;
+  color: #963f51;
+  background: #fbf0f2;
+  font-size: 13px;
+}
+.subtract-point:hover:not(:disabled) {
+  background: #963f51;
+  color: white;
+}
 .select-player {
   min-width: 62px;
   min-height: 38px;

@@ -15,6 +15,7 @@ import {
   POINT_QIRSH,
   isGameState,
   pickOutcome,
+  removePoint,
   rotationFor,
   type GameState,
 } from "@/lib/game";
@@ -439,7 +440,7 @@ export default function Page() {
                 <div className="players-table-head">
                   <span>اللاعب</span>
                   <span>النقاط / القيمة</span>
-                  <span>اختيار</span>
+                  <span>الإجراءات</span>
                 </div>
                 <div className="player-list">
                   {ranked.map((member, index) => (
@@ -465,15 +466,29 @@ export default function Page() {
                           <bdi>{money(member.points)}</bdi> د.أ
                         </span>
                       </div>
-                      <button
-                        className="select-player"
-                        aria-label={`اختار ${member.name}`}
-                        aria-pressed={selectedId === member.id}
-                        disabled={!ready || spinning}
-                        onClick={() => setSelectedId(member.id)}
-                      >
-                        {selectedId === member.id ? "مختار" : "اختار"}
-                      </button>
+                      <div className="player-actions">
+                        <button
+                          className="select-player"
+                          aria-label={`اختار ${member.name}`}
+                          aria-pressed={selectedId === member.id}
+                          disabled={!ready || spinning}
+                          onClick={() => setSelectedId(member.id)}
+                        >
+                          {selectedId === member.id ? "مختار" : "اختار"}
+                        </button>
+                        <button
+                          type="button"
+                          className="subtract-point"
+                          aria-label={`خصم نقطة من ${member.name}`}
+                          disabled={!ready || spinning || member.points === 0}
+                          onClick={() => {
+                            if (spinLock.current) return;
+                            setGame((previous) => removePoint(previous, member.id));
+                          }}
+                        >
+                          <bdi>−1</bdi>
+                        </button>
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -560,6 +575,7 @@ export default function Page() {
                 <p className="wheel-caption">
                   {selectedPlayer ? <>اللاعب المختار <bdi>{selectedPlayer.name}</bdi></> : "اختار لاعب لتلفّ العجلة."}
                 </p>
+                <p className="wheel-caption">فرصة كل نتيجة ٢٠٪ لكل لاعب.</p>
                 <div
                   className={`draw-result ${winner && !spinning ? "has-result" : ""}`}
                   aria-live="polite"
