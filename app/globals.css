@@ -525,29 +525,54 @@ bdi,
   margin: 26px auto 19px;
 }
 .wheel-disc {
+  direction: ltr;
   height: 100%;
   width: 100%;
   border-radius: 50%;
   box-shadow: 0 10px 21px #6c523b22;
   transition-property: transform;
-  transition-timing-function: cubic-bezier(0.13, 0.66, 0.13, 1);
+  transition-timing-function: cubic-bezier(.333, .667, .667, 1);
 }
 .wheel-disc svg {
   width: 100%;
   height: 100%;
   display: block;
 }
-.wheel-pointer {
+.ball-track {
   position: absolute;
+  inset: 0;
+  direction: ltr;
+  pointer-events: none;
   z-index: 3;
-  top: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 24px;
-  height: 35px;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-  background: #b58b50;
-  filter: drop-shadow(0 3px 2px #0002);
+}
+.ball-track span {
+  position: absolute;
+  width: 4.8%;
+  aspect-ratio: 1;
+  top: 5.4%;
+  left: 47.6%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 25%, white 12%, #fff8df 36%, #b5a487 78%);
+  box-shadow: 1px 3px 5px #000a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .is-spinning .ball-track {
+    animation: orbit backwards cubic-bezier(.333, .667, .667, 1);
+  }
+  .is-spinning .ball-track span {
+    animation: settle ease-out;
+    animation-duration: inherit;
+  }
+}
+@keyframes orbit {
+  from { transform: rotate(1800deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes settle {
+  0%, 65% { top: 1.2%; }
+  79%, 91%, 100% { top: 5.4%; }
+  84% { top: 3.6%; }
+  95% { top: 4.8%; }
 }
 .wheel-hub {
   position: absolute;

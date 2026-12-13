@@ -7,10 +7,13 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { playRoulette } from "./roulette";
 import Link from "next/link";
 import {
   DEFAULT_MEMBERS,
   OUTCOMES,
+  SLOTS,
+  shuffleSlots,
   applyOutcome,
   POINT_QIRSH,
   isGameState,
@@ -155,6 +158,8 @@ export default function Page() {
     "loading" | "saved" | "saving" | "error" | "offline"
   >("loading");
   const [spinning, setSpinning] = useState(false);
+  const [slots, setSlots] = useState(SLOTS);
+  const audio = useRef<AudioContext | null>(null);
   const [rotation, setRotation] = useState(0);
   const [duration, setDuration] = useState(4600);
   const [notice, setNotice] = useState("");
@@ -183,9 +188,11 @@ export default function Page() {
       if (!isGameState(state)) throw new Error("invalid state");
       lastSaved.current = JSON.stringify(state);
       setGame(state);
-      const index = OUTCOMES.findIndex((outcome) => outcome.id === state.draws[0]?.outcome);
+      const layout = shuffleSlots();
+      setSlots(layout);
+      const index = layout.findIndex((outcome) => outcome.id === state.draws[0]?.outcome);
       setDuration(0);
-      setRotation(index < 0 ? 0 : rotationFor(index, 0) % 360);
+      setRotation(rotationFor(Math.max(index, 0), 0) % 360);
       setReady(true);
       setStatus("saved");
     } catch {
@@ -199,6 +206,8 @@ export default function Page() {
     }, 0);
     return () => {
       clearTimeout(timer);
+      void audio.current?.close();
+      audio.current = null;
       if (spinTimer.current) clearTimeout(spinTimer.current);
       if (celebrationTimer.current) clearTimeout(celebrationTimer.current);
     };
@@ -250,12 +259,18 @@ export default function Page() {
     spinLock.current = true;
     const player = selectedPlayer;
     const index = pickOutcome();
-    const outcome = OUTCOMES[index];
+    const outcome = slots[index];
     const ms = window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? 120
       : 4600;
     if (celebrationTimer.current) clearTimeout(celebrationTimer.current);
     setCelebrating(false);
+    try {
+      audio.current ??= new AudioContext();
+      playRoulette(audio.current, ms);
+    } catch {
+      // Audio may be unavailable in embedded browsers.
+    }
     setDuration(ms);
     setSpinning(true);
     setRotation((previous) => rotationFor(index, previous));
@@ -299,7 +314,7 @@ export default function Page() {
   const playerName = (id: number) => game.members.find((member) => member.id === id)?.name;
   const changeLabel = (delta: number) =>
     delta === 0 ? "الرصيد كما هو" : delta < 0 ? "انخصمت نقطة" :
-      delta === 1 ? "انضافت نقطة" : "انضافت نقطتين";
+      delta === 1 ? "انضافت نقطة" : delta === 2 ? "انضافت نقطتين" : `انضافت ${delta} نقاط`;
   const statusText = {
     loading: "جارٍ تحميل الجلسة",
     saved: "كل التغييرات محفوظة",
@@ -499,7 +514,7 @@ export default function Page() {
                   <h2>لفّ العجلة</h2>
                 </div>
                 <div className={`wheel-stage ${spinning ? "is-spinning" : ""}`}>
-                  <div className="wheel-pointer" />
+                  <div className="ball-track" aria-hidden="true" style={{ animationDuration: `${duration}ms` }}><span /></div>
                   <div
                     className="wheel-disc"
                     style={{
@@ -510,12 +525,12 @@ export default function Page() {
                     <svg
                       viewBox="0 0 440 440"
                       role="img"
-                      aria-label="عجلة النقاط: +1، −1، مسامح، +2، حاول مرة أخرى"
+                      aria-label={`عجلة النقاط: ${OUTCOMES.map(o => o.label).join("، ")}`}
                     >
                       <circle cx="220" cy="220" r="216" fill="#e7d6b8" />
                       <circle cx="220" cy="220" r="207" fill="#553b30" />
-                      {OUTCOMES.map((outcome, i) => {
-                        const slice = 360 / OUTCOMES.length;
+                      {slots.map((outcome, i) => {
+                        const slice = 360 / slots.length;
                         const angle = i * slice;
                         const end = angle + slice;
                         const point = (a: number, r: number) => [
@@ -524,27 +539,27 @@ export default function Page() {
                         ];
                         const a = point(angle, 199),
                           b = point(end, 199),
-                          label = point(angle + slice / 2, 143);
+                          label = point(angle + slice / 2, 121);
                         return (
-                          <g key={outcome.id}>
+                          <g key={i}>
                             <path
                               d={`M220 220 L${a[0]} ${a[1]} A199 199 0 0 1 ${b[0]} ${b[1]} Z`}
-                              fill={outcome.color}
-                              stroke="#ffffff25"
+                              fill={outcome.id === "forgiven" ? "#11654d" : i % 2 ? "#a42c39" : "#21232b"}
+                              stroke="#dab477"
                               strokeWidth="1"
                             />
                             <text
                               x={label[0]}
                               y={label[1]}
                               transform={`rotate(${angle + slice / 2 - 90}, ${label[0]}, ${label[1]})`}
-                              fill={outcome.text}
+                              fill="#fff6df"
                               textAnchor="middle"
                               dominantBaseline="middle"
-                              fontSize={outcome.id === "retry" ? 17 : 26}
+                              fontSize={outcome.id === "retry" ? 15 : 24}
                               direction={outcome.delta === 0 ? "rtl" : "ltr"}
                               fontWeight="600"
                             >
-                              {outcome.label}
+                              {outcome.id === "retry" ? "عيد اللفّة" : outcome.label}
                             </text>
                             <circle
                               cx={point(angle + slice / 2, 212)[0]}
@@ -555,6 +570,8 @@ export default function Page() {
                           </g>
                         );
                       })}
+                      <circle cx="220" cy="220" r="172" fill="none" stroke="#e5bd7b" strokeWidth="3" />
+                      <circle cx="220" cy="220" r="64" fill="#38251e" stroke="#e5bd7b" strokeWidth="5" />
                     </svg>
                   </div>
                   <div className="wheel-hub">
@@ -706,7 +723,7 @@ export default function Page() {
               }));
               setSelectedId(null);
               setCelebrating(false);
-              setRotation(0);
+              setRotation(rotationFor(0, 0) % 360);
               resetDialog.current?.close();
               setNotice("بدأت جلسة جديدة.");
             }}

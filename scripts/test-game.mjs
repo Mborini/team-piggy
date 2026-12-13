@@ -3,6 +3,8 @@ import {
   DEFAULT_MEMBERS,
   applyOutcome,
   OUTCOMES,
+  SLOTS,
+  shuffleSlots,
   POINT_QIRSH,
   isGameState,
   pickOutcome,
@@ -71,20 +73,27 @@ assert.ok(
   }),
 );
 for (let current = 0; current < 20000; current += 173) {
-  for (let index = 0; index < OUTCOMES.length; index++) {
+  for (let index = 0; index < SLOTS.length; index++) {
     const rotation = rotationFor(index, current);
     assert.ok(rotation >= current + 6 * 360);
     const sliceAtPointer = Math.floor(
-      ((360 - (rotation % 360)) % 360) / (360 / OUTCOMES.length),
+      ((360 - (rotation % 360)) % 360) / (360 / SLOTS.length),
     );
     assert.equal(sliceAtPointer, index, "Pointer must match the saved result");
   }
 }
-const counts = Array(OUTCOMES.length).fill(0);
-for (let step = 0; step < 100; step++) counts[pickOutcome(step / 100)]++;
-assert.deepEqual(counts, [20, 20, 20, 20, 20]);
+const counts = Array(SLOTS.length).fill(0);
+for (let step = 0; step < 160; step++) counts[pickOutcome(step / 160)]++;
+assert.deepEqual(counts, SLOTS.map(() => 10));
 
 const draw = { id: "spin", at: new Date().toISOString() };
+const slots = shuffleSlots();
+for (const outcome of OUTCOMES) {
+  assert.equal(slots.filter(o => o.id === outcome.id).length, 2);
+  const result = applyOutcome(initial, 1, outcome, draw);
+  assert.equal(result.members[0].points, Math.max(0, outcome.delta));
+  assert.ok(isGameState(result));
+}
 const added = applyOutcome(initial, 1, OUTCOMES[3], draw);
 assert.equal(added.members[0].points, 2);
 assert.equal(added.history.length, 2);

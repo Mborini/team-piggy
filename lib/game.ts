@@ -27,12 +27,26 @@ export const DEFAULT_MEMBERS: Member[] = [
   "مجدي",
 ].map((name, i) => ({ id: i + 1, name, points: 0 }));
 export const OUTCOMES = [
-  { id: "plus-one", label: "+1", delta: 1, color: "#355749", text: "#fff4df" },
-  { id: "minus-one", label: "−1", delta: -1, color: "#963f51", text: "#fff4df" },
-  { id: "forgiven", label: "مسامح", delta: 0, color: "#eadcc5", text: "#574238" },
-  { id: "plus-two", label: "+2", delta: 2, color: "#316867", text: "#fff4df" },
-  { id: "retry", label: "حاول مرة أخرى", delta: 0, color: "#efce92", text: "#574238" },
+  { id: "plus-one", label: "+1", delta: 1 },
+  { id: "minus-one", label: "−1", delta: -1 },
+  { id: "forgiven", label: "مسامح", delta: 0 },
+  { id: "plus-two", label: "+2", delta: 2 },
+  { id: "retry", label: "حاول مرة أخرى", delta: 0 },
+  { id: "plus-three", label: "+3", delta: 3 },
+  { id: "plus-four", label: "+4", delta: 4 },
+  { id: "plus-five", label: "+5", delta: 5 },
 ] as const;
+
+export const SLOTS = [...OUTCOMES, ...OUTCOMES];
+
+export function shuffleSlots() {
+  const slots = [...SLOTS];
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  return slots;
+}
 
 type Outcome = (typeof OUTCOMES)[number];
 
@@ -86,7 +100,7 @@ export function isGameState(value: unknown): value is GameState {
         seen.has(d.memberId) &&
         OUTCOMES.some(({ id, delta }) =>
           id === d.outcome && (d.delta === delta || d.delta === 0 ||
-            (delta === 2 && d.delta === 1)),
+            (Number.isInteger(d.delta) && d.delta > 0 && d.delta < delta)),
         ) &&
         typeof d.at === "string" &&
         Number.isFinite(Date.parse(d.at)),
@@ -95,7 +109,7 @@ export function isGameState(value: unknown): value is GameState {
 }
 
 export function pickOutcome(roll = Math.random()): number {
-  return Math.floor(roll * OUTCOMES.length);
+  return Math.floor(roll * SLOTS.length);
 }
 
 export function applyOutcome(
@@ -135,7 +149,7 @@ export function applyOutcome(
 }
 
 export function rotationFor(index: number, current: number): number {
-  const slice = 360 / OUTCOMES.length;
+  const slice = 360 / SLOTS.length;
   const target = (360 - (index + 0.5) * slice) % 360;
   return current + 360 * 6 + ((target - (current % 360) + 360) % 360);
 }
